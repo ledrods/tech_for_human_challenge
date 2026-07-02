@@ -40,3 +40,6 @@ desktop.ini
 outputs/
 results/
 *.log
+
+# Brainstorming documents
+*.md

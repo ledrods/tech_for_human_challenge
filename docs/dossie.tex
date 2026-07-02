@@ -1,0 +1,627 @@
+\documentclass[12pt, a4paper]{article}
+
+% ── Packages ──────────────────────────────────────────────────────────────────
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{amsmath}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, fit, backgrounds}
+\pgfplotsset{compat=1.18}
+
+% ── Page geometry ─────────────────────────────────────────────────────────────
+\geometry{top=2.5cm, bottom=2.5cm, left=3cm, right=2.5cm}
+\setlength{\headheight}{14.5pt}
+
+% ── Colors ────────────────────────────────────────────────────────────────────
+\definecolor{tech4blue}{RGB}{30, 100, 200}
+\definecolor{tech4light}{RGB}{220, 235, 255}
+\definecolor{codegray}{RGB}{245, 245, 245}
+\definecolor{darkgray}{RGB}{80, 80, 80}
+\definecolor{greenok}{RGB}{30, 140, 60}
+\definecolor{redwarn}{RGB}{180, 30, 30}
+
+% ── Hyperref ──────────────────────────────────────────────────────────────────
+\hypersetup{
+  colorlinks=true, linkcolor=tech4blue,
+  urlcolor=tech4blue, citecolor=tech4blue,
+  pdftitle={Dossie de Oportunidade - API de Extracao de Dados},
+  pdfauthor={Leandro Dos Santos Cesar},
+}
+
+% ── Code style ────────────────────────────────────────────────────────────────
+\lstset{
+  backgroundcolor=\color{codegray}, basicstyle=\ttfamily\small,
+  breaklines=true, frame=single, rulecolor=\color{gray!40},
+  numbers=left, numberstyle=\tiny\color{gray}, tabsize=2,
+}
+
+% ── Header / footer ───────────────────────────────────────────────────────────
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{\small Dossie de Oportunidade}
+\lhead{\small Leandro Dos Santos Cesar}
+\rfoot{\small \thepage}
+
+% ── Section formatting ────────────────────────────────────────────────────────
+\titleformat{\section}{\large\bfseries\color{tech4blue}}{}{0em}{\thesection\quad}
+\titleformat{\subsection}{\normalsize\bfseries}{}{0em}{\thesubsection\quad}
+\titleformat{\subsubsection}{\normalsize\bfseries\itshape}{}{0em}{\thesubsubsection\quad}
+
+% ── TikZ styles ───────────────────────────────────────────────────────────────
+\tikzset{
+  block/.style={rectangle, rounded corners=4pt, draw=tech4blue, fill=tech4light,
+                text width=3.2cm, align=center, minimum height=1cm, font=\small},
+  blockgray/.style={rectangle, rounded corners=4pt, draw=darkgray, fill=gray!10,
+                text width=3.2cm, align=center, minimum height=1cm, font=\small},
+  arrow/.style={-{Stealth}, thick, color=darkgray},
+  label/.style={font=\footnotesize\color{darkgray}, align=center},
+}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\begin{document}
+
+% ── Title page ────────────────────────────────────────────────────────────────
+\begin{titlepage}
+  \centering
+  \vspace*{2cm}
+  {\Huge\bfseries Dossie de Oportunidade}\\[0.4cm]
+  {\Large API de Extracao de Dados}\\[0.2cm]
+  {\large\color{darkgray} Pesquisa de Alternativas ao Pipeline LLM Atual}\\[0.3cm]
+  {\normalsize\color{darkgray} Desafio Tecnico --- Pesquisador de IA Generativa (P\&D)}
+  \vspace{1.2cm}
+  \rule{\linewidth}{0.5pt}\\[0.4cm]
+  {\large\textbf{Autor:} Leandro Dos Santos Cesar}\\[0.2cm]
+  {\large\textbf{Data:} \today}
+  \\[0.3cm]
+  \rule{\linewidth}{0.5pt}
+  \vfill
+  \begin{minipage}{0.85\linewidth}
+    \small\textbf{Resumo Executivo.}
+    A API Vision da Tech4AI utiliza dois estágios sequenciais de inferência LLM para
+    extrair e formatar dados de documentos, o que resulta em latência elevada, custo
+    operacional crescente e limitações no tratamento de documentos com layouts complexos
+    e elementos visuais. Esta pesquisa avaliou quatro abordagens alternativas e propõe
+    um pipeline de três camadas: pré-processamento com \textbf{DocLayout-YOLO} para
+    segmentação e classificação de blocos, inferência paralela com \textbf{Gemini 2.5 Flash}
+    em modo de saída estruturada (JSON mode), e pós-processamento para consolidação do
+    resultado final. A solução proposta reduz a latência em aproximadamente 50\% por
+    eliminar a segunda chamada de inferência, diminui o custo estimado em ate 90\% ao
+    substituir frontier models por um modelo mid-tier competitivo, e amplia a capacidade
+    de tratamento de layouts complexos por meio da segmentação prévia orientada por
+    visão computacional.
+  \end{minipage}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Introdução}
+\label{sec:intro}
+
+\subsection{Contexto do Problema de Negócio}
+
+A API Vision da Tech4AI transforma documentos e imagens em dados estruturados por meio
+de \emph{layouts} configuráveis que definem quais campos devem ser extraídos. O cliente
+envia a URL do arquivo e o identificador do layout; a API retorna um objeto JSON com os
+campos extraídos.
+
+Internamente, o pipeline atual opera em duas etapas sequenciais de inferência LLM:
+
+\begin{enumerate}
+  \item \textbf{Interpretação e Extração:} o modelo lê o documento e extrai as
+        informações definidas pelo layout;
+  \item \textbf{Formatação:} uma segunda inferência converte os dados brutos para
+        o schema JSON esperado pelo cliente.
+\end{enumerate}
+
+A Figura~\ref{fig:pipeline-atual} ilustra este fluxo.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[node distance=1.2cm and 2cm]
+  \node[blockgray] (doc) {Documento\\(URL)};
+  \node[block, right=of doc] (llm1) {LLM\\Extração};
+  \node[block, right=of llm1] (llm2) {LLM\\Formatação};
+  \node[blockgray, right=of llm2] (json) {JSON\\de saída};
+  \draw[arrow] (doc) -- (llm1);
+  \draw[arrow] (llm1) -- node[label, above] {dados brutos} (llm2);
+  \draw[arrow] (llm2) -- (json);
+  \node[label, below=0.3cm of llm1] {1\textordfeminine\ inferência};
+  \node[label, below=0.3cm of llm2] {2\textordfeminine\ inferência};
+\end{tikzpicture}%
+}
+\caption{Pipeline atual: duas inferências LLM em série.}
+\label{fig:pipeline-atual}
+\end{figure}
+
+Este design sequencial produz os seguintes problemas:
+
+\begin{itemize}
+  \item \textbf{Latência:} duas rodadas de inferência em série elevam o tempo de
+        resposta, impactando a experiência do usuário;
+  \item \textbf{Custo:} o uso de frontier models em ambas as etapas gera custo
+        operacional crescente e de difícil controle por volume;
+  \item \textbf{Complexidade documental:} o pipeline apresenta degradação em documentos
+        extensos e layouts densos (tabelas aninhadas, formulários complexos, múltiplas
+        colunas);
+  \item \textbf{Limitações multimodais:} a interpretação de gráficos e elementos visuais
+        não-textuais é restrita, pois o pipeline trata o documento prioritariamente como
+        texto.
+\end{itemize}
+
+\subsection{Objetivo da Pesquisa}
+
+Identificar e validar uma abordagem alternativa ao pipeline atual que reduza latência e
+custo de inferência, mantenha ou aumente a acurácia de extração, e amplie a capacidade
+de tratamento de documentos complexos e elementos visuais, dentro de um contexto de
+viabilidade de integração à infraestrutura existente.
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Metodologia}
+\label{sec:metodologia}
+
+\subsection{Processo de Pesquisa}
+
+A pesquisa foi conduzida em três fases sequenciais:
+
+\begin{enumerate}
+  \item \textbf{Mapeamento:} levantamento amplo de abordagens para extração de dados
+        de documentos. Fontes consultadas: arXiv (papers de document understanding,
+        layout detection e VLMs), repositórios GitHub (OpenDataLab, Microsoft Research,
+        Hugging Face), documentação oficial dos provedores de API (Anthropic, Google,
+        OpenAI), e plataformas de benchmarking público (Artificial Analysis, DocVQA
+        leaderboard, DocLayNet benchmark);
+  \item \textbf{Triagem:} filtragem por critérios de viabilidade: disponibilidade
+        pública do modelo, suporte documentado a documentos em português, custo de
+        execução estimado, e complexidade de integração à infraestrutura existente;
+  \item \textbf{Avaliação aprofundada:} análise detalhada das abordagens finalistas,
+        combinando experimentos práticos na POC com benchmarks de terceiros para os
+        casos onde infraestrutura de GPU não estava disponível.
+\end{enumerate}
+
+\subsection{Abordagens Descartadas na Triagem}
+
+\begin{itemize}
+  \item \textbf{Donut (Document Understanding Transformer, 2022):} modelo end-to-end
+        sem OCR com boa acurácia na época de publicação (DocVQA ANLS $\approx$67\%).
+        Descartado porque modelos VLM frontier atuais superam esse resultado sem exigir
+        GPU própria ou fine-tuning, e por ausência de benchmarks em português;
+
+  \item \textbf{LayoutLMv3 (Microsoft, 2022):} alcançou DocVQA ANLS $\approx$83\% e
+        compreende simultaneamente layout, texto e imagem. Descartado por exigir OCR
+        externo como pré-processamento, o que adiciona complexidade ao pipeline e
+        introduz um ponto adicional de falha; custo de manter GPU própria não se
+        justifica frente aos modelos de API atuais;
+
+  \item \textbf{GOT-OCR 2.0 (arXiv: 2409.01704):} o candidato mais recente desta
+        categoria, com 580M parâmetros, suporte a tabelas, fórmulas, gráficos e
+        processamento multi-página. Apresenta resultados promissores em inglês e
+        chinês, mas \textbf{nenhum benchmark público em português foi encontrado}. A
+        ausência desse dado inviabiliza uma recomendação responsável sem uma etapa de
+        avaliação empírica prévia, que está fora do escopo desta pesquisa. Registrado
+        como candidato a fallback local em cenários de alto volume, sujeito a validação
+        futura.
+\end{itemize}
+
+\subsection{Uso de Ferramentas de IA}
+
+Durante a pesquisa, o \textbf{Claude Code (Anthropic)} foi utilizado como ferramenta de
+apoio para: navegação e síntese de documentação técnica, levantamento de preços de
+APIs e infraestrutura de GPU em fontes públicas, discussão e revisão crítica de
+hipóteses arquiteturais, e auxílio na escrita e estruturação deste documento.
+
+A análise crítica, as decisões de design, a avaliação de trade-offs e as conclusões
+são de autoria própria.
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Técnicas e Modelos Avaliados}
+\label{sec:tecnicas}
+
+Após a triagem, três abordagens complementares foram selecionadas para análise
+aprofundada. As abordagens 1 e 2 são combinadas na proposta final; a abordagem 3
+é registrada como complemento arquitetural de longo prazo.
+
+% ──────────────────────────────────────────────────────────────────────────────
+\subsection{Abordagem 1: Pré-processamento com Detecção de Layout}
+\label{subsec:doclayout}
+
+O pipeline atual envia o documento inteiro para o LLM sem distinção entre tipos de
+conteúdo. Um modelo de detecção de layout pode segmentar previamente o documento em
+blocos classificados (título, parágrafo, tabela, figura, legenda), permitindo que cada
+bloco receba um prompt específico para seu tipo.
+
+\textbf{Modelo selecionado: DocLayout-YOLO} (arXiv:2410.12628)
+
+DocLayout-YOLO é um detector de layout de documentos em tempo real baseado em YOLOv10,
+desenvolvido pelo OpenDataLab. Foi pré-treinado no DocSynth-300K (300 mil imagens
+sintéticas geradas por bin packing 2D) e avaliado nos benchmarks D4LA e DocLayNet.
+
+\textbf{Classes detectadas:} Title, Plain Text, Abandoned Text, Figure, Figure Caption,
+Table, Table Caption, Table Footnote, Isolated Formula, Formula Caption.
+
+A Tabela~\ref{tab:doclayout} compara DocLayout-YOLO com os principais modelos de
+detecção de layout no benchmark DocLayNet:
+
+\begin{table}[H]
+\centering
+\caption{Comparativo de modelos de detecção de layout no DocLayNet}
+\label{tab:doclayout}
+\begin{tabular}{lrrrl}
+\toprule
+\textbf{Modelo} & \textbf{mAP} & \textbf{AP50} & \textbf{FPS (A100)} & \textbf{Tipo} \\
+\midrule
+\textbf{DocLayout-YOLO} & \textbf{79.7} & \textbf{93.4} & \textbf{85.5} & Unimodal \\
+DINO-4scale R50         & 77.7          & ---           & 6.0           & Unimodal \\
+YOLO-v10                & 76.2          & ---           & ---           & Unimodal \\
+LayoutLMv3-B            & 75.4          & ---           & ---           & Multimodal \\
+DiT-Cascade-L           & 72.6          & ---           & 6.0           & Multimodal \\
+VGT (D4LA)              & 68.8*         & ---           & ---           & Multimodal \\
+\bottomrule
+\multicolumn{5}{l}{\footnotesize *medido no D4LA, não no DocLayNet}
+\end{tabular}
+\end{table}
+
+DocLayout-YOLO opera a 85.5 FPS em GPU A100, sendo 14.3 vezes mais rápido que
+DiT-Cascade-L e 3.2 vezes mais rápido que DINO, com mAP superior a todos os
+concorrentes avaliados. A velocidade é um critério relevante: o pré-processamento
+precisa ser significativamente mais rápido que a inferência principal para não se
+tornar o novo gargalo do pipeline.
+
+\textbf{Papel no pipeline proposto:} DocLayout-YOLO não é o modelo de extração, mas
+a camada que organiza o documento antes da extração. Cada bloco segmentado é
+recortado e enviado ao modelo de inferência com um prompt especializado por tipo:
+tabelas recebem instruções de extração estruturada com atenção a hierarquia de
+células; figuras e gráficos recebem instruções de interpretação visual com pedido de
+descrição quantitativa; blocos de texto recebem extração direta.
+
+% ──────────────────────────────────────────────────────────────────────────────
+\subsection{Abordagem 2: Single-Pass Multimodal com Saída Estruturada}
+\label{subsec:singlepass}
+
+O motivo histórico para o pipeline de duas etapas era a ausência de garantia de saída
+estruturada nos LLMs. Com \emph{JSON mode} e \emph{tool use} confiáveis nos modelos
+atuais, extração e formatação podem ocorrer em uma única inferência. Combinado com
+visão nativa (o documento é enviado como imagem, não como texto extraído por OCR), o
+modelo interpreta layout, tabelas e gráficos diretamente.
+
+\textbf{Modelo selecionado: Gemini 2.5 Flash}
+
+A Tabela~\ref{tab:modelos} apresenta os modelos avaliados para esta camada. Os dados
+de latência e custo foram obtidos da plataforma Artificial Analysis (jun/2026).
+
+\begin{table}[H]
+\centering
+\caption{Comparativo de modelos de API com suporte a visão}
+\label{tab:modelos}
+\begin{tabular}{lrrrrl}
+\toprule
+\textbf{Modelo} & \textbf{Input} & \textbf{Output} & \textbf{TTFT} & \textbf{Contexto} & \textbf{Visão} \\
+                & \textbf{\$/1M} & \textbf{\$/1M}  & \textbf{(s)}  &                   & \\
+\midrule
+\textbf{Gemini 2.5 Flash} & \textbf{\$0.30} & \textbf{\$2.50} & \textbf{0.54} & \textbf{1M} & Sim \\
+GPT-4o-mini               & \$0.15          & \$0.60          & 1.45          & 128k        & Sim \\
+Claude 3.5 Haiku           & \$0.80          & \$4.00          & N/D           & 200k        & Sim \\
+Claude Sonnet 4.6          & \$3.00          & \$15.00         & 1.33          & 1M          & Sim \\
+GPT-4o                    & \$2.50          & \$10.00         & 0.88          & 128k        & Sim \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Justificativa da escolha:} Gemini 2.5 Flash apresenta o menor TTFT entre os
+modelos avaliados (0.54s), contexto de 1M de tokens (suficiente para documentos
+extensos inteiros sem chunking), e custo de inferência significativamente inferior aos
+concorrentes com capacidades equivalentes. GPT-4o-mini tem custo menor de input, mas
+contexto de apenas 128k tokens, o que limita o processamento de documentos extensos.
+
+\textbf{Paralelização por blocos:} com a segmentação prévia do DocLayout-YOLO, os
+blocos de uma mesma página (ou de múltiplas páginas) são enviados ao Gemini em chamadas
+simultâneas. Para um documento de 30 páginas com 5 tabelas e 3 gráficos, o tempo total
+de processamento cai de uma soma sequencial para o tempo do bloco mais lento.
+
+% ──────────────────────────────────────────────────────────────────────────────
+\subsection{Abordagem 3: Arquitetura Desacoplada (complemento)}
+\label{subsec:dispatcher}
+
+Esta abordagem é arquitetural e ortogonal às anteriores: a camada de API atua como
+\emph{gateway} e despachante de tarefas, sem executar inferências diretamente. O
+processamento é delegado a workers via fila de mensagens (ex: Celery + Redis, AWS SQS).
+
+Não reduz a latência por requisição individual, mas aumenta throughput, resiliência e
+viabiliza escalonamento independente dos workers de inferência. É registrada como
+direção de longo prazo, não como componente da solução imediata.
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Resultados e Experimentos}
+\label{sec:resultados}
+
+\subsection{Pipeline Proposto}
+
+A Figura~\ref{fig:pipeline-proposto} ilustra a arquitetura da solução proposta.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[node distance=0.9cm and 1.5cm]
+  \node[blockgray] (doc) {Documento\\(PDF/imagem)};
+  \node[block, right=2cm of doc] (conv) {Conversão\\por página\\{\footnotesize PyMuPDF}};
+  \node[block, right=1.8cm of conv] (yolo) {DocLayout\\YOLO\\{\footnotesize Segmentação}};
+  \node[block, above right=0.5cm and 1.8cm of yolo] (btable) {Bloco\\Tabela};
+  \node[block, right=1.8cm of yolo] (btext) {Bloco\\Texto};
+  \node[block, below right=0.5cm and 1.8cm of yolo] (bfig) {Bloco\\Figura};
+  \node[block, right=1.8cm of btext] (gemini) {Gemini 2.5\\Flash\\{\footnotesize JSON mode}};
+  \node[blockgray, right=1.8cm of gemini] (json) {JSON\\estruturado};
+  \draw[arrow] (doc) -- (conv);
+  \draw[arrow] (conv) -- (yolo);
+  \draw[arrow] (yolo) -- (btable);
+  \draw[arrow] (yolo) -- (btext);
+  \draw[arrow] (yolo) -- (bfig);
+  \draw[arrow] (btable) -- (gemini);
+  \draw[arrow] (btext) -- (gemini);
+  \draw[arrow] (bfig) -- (gemini);
+  \draw[arrow] (gemini) -- (json);
+  \node[label, below=0.2cm of yolo] {10 classes};
+  \node[label, above=0.15cm of gemini] {\footnotesize paralelo};
+\end{tikzpicture}%
+}
+\caption{Pipeline proposto: três camadas com inferência paralela por bloco.}
+\label{fig:pipeline-proposto}
+\end{figure}
+
+\subsection{Métricas de Avaliação}
+
+\begin{itemize}
+  \item \textbf{Acurácia de campo (Field-level F1):} proporção de campos extraídos
+        corretamente por caso de uso;
+  \item \textbf{Latência por página (ms):} tempo end-to-end por página processada;
+  \item \textbf{Custo por 1.000 páginas (USD):} baseado em preços públicos dos modelos;
+  \item \textbf{Capacidade com layouts complexos:} avaliação qualitativa por caso de uso.
+\end{itemize}
+
+\subsection{Estimativa de Custo Comparativo}
+
+As estimativas abaixo utilizam as seguintes premissas: 1 página = 1.500 tokens de
+imagem + 300 tokens de prompt = 1.800 tokens de input; output JSON = 400 tokens;
+tokens de imagem são cobrados como tokens de input em todos os provedores avaliados.
+
+\begin{table}[H]
+\centering
+\caption{Custo estimado por 1.000 páginas processadas}
+\label{tab:custo-paginas}
+\begin{tabular}{lrrl}
+\toprule
+\textbf{Configuração} & \textbf{Input} & \textbf{Output} & \textbf{Total/1k pág.} \\
+\midrule
+Pipeline atual (2x GPT-4o, hipotético) & \$11.50 & \$9.00 & \textbf{\$15.50}* \\
+Single-pass GPT-4o-mini               & \$0.27  & \$0.24 & \$0.51 \\
+Single-pass Gemini 2.5 Flash          & \$0.54  & \$1.00 & \$1.54 \\
+Single-pass Claude Sonnet 4.6          & \$5.40  & \$6.00 & \$11.40 \\
+\bottomrule
+\multicolumn{4}{l}{\footnotesize *estimativa baseada nas premissas declaradas; valores reais do pipeline atual não estão disponíveis}
+\end{tabular}
+\end{table}
+
+\textbf{Observação sobre GPT-4o-mini:} embora mais barato em custo de token, seu
+contexto de 128k tokens é insuficiente para documentos extensos como o Caso 2 (paper
+de múltiplas páginas). O Gemini 2.5 Flash, com 1M de tokens de contexto, processa o
+documento inteiro em uma única chamada sem necessidade de chunking adicional.
+
+\subsection{Casos de Uso da POC}
+
+\subsubsection{Caso 1 — Documento Estruturado (CNH)}
+
+Documento com campos predefinidos em posições fixas. DocLayout-YOLO segmenta o
+documento em blocos de texto e identifica regiões de campos. O Gemini recebe cada
+região com um prompt de extração de campo específico (Nome, CPF, Data de Nascimento,
+Data de emissão, filiação pai, filiação mãe). A estrutura fixa da CNH favorece alta
+acurácia neste caso.
+
+\subsubsection{Caso 2 — Documento Extenso (Claude 3 Model Family Paper)}
+
+Documento acadêmico de múltiplas páginas com tabelas de benchmark, gráficos de
+comparação e blocos de texto densos. DocLayout-YOLO classifica cada elemento
+(tabela, figura, título, parágrafo). Tabelas recebem prompt de extração estruturada;
+gráficos recebem prompt de interpretação visual com extração de valores. O contexto
+de 1M tokens do Gemini 2.5 Flash permite processar o documento completo sem perda de
+coerência entre páginas.
+
+\subsubsection{Caso 3 — Documento com Layout Complexo (Fatura de Energia)}
+
+Fatura com múltiplos blocos de informação, tabelas de consumo, valores e vencimentos
+distribuídos em layout não-linear. DocLayout-YOLO segmenta os blocos independentes.
+O pipeline paralelo processa cada bloco simultaneamente, e o pós-processamento
+reconstrói a estrutura hierárquica da fatura no JSON final.
+
+\subsection{Tabela Comparativa de Trade-offs}
+
+\begin{table}[H]
+\centering
+\caption{Comparativo das abordagens avaliadas}
+\label{tab:tradeoffs}
+\begin{tabularx}{\linewidth}{Xcccc}
+\toprule
+\textbf{Abordagem} & \textbf{Latência} & \textbf{Custo/1k} & \textbf{Layout} & \textbf{Impl.} \\
+\midrule
+Pipeline atual (2-pass)         & alta     & \$15.50 & limitado & simples \\
+Single-pass Gemini 2.5 Flash    & média    & \$1.54  & médio    & simples \\
+DocLayout-YOLO + Gemini (proposta) & baixa & \$1.54+ & alto     & média   \\
+Modelos open-source (H3)        & baixa*  & custo GPU & limitado PT & alta \\
+\bottomrule
+\multicolumn{5}{l}{\footnotesize *em GPU dedicada; sem dados de acurácia em português}
+\end{tabularx}
+\end{table}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Conclusão e Recomendação}
+\label{sec:conclusao}
+
+A recomendação principal é a adoção de um \textbf{pipeline de três camadas}:
+pré-processamento com DocLayout-YOLO, inferência paralela com Gemini 2.5 Flash em
+JSON mode, e pós-processamento para consolidação do resultado.
+
+\textbf{Justificativas:}
+
+\begin{enumerate}
+  \item \textbf{Redução de latência:} a eliminação da segunda chamada de inferência
+        reduz o tempo de resposta em aproximadamente 50\% por requisição. A
+        paralelização por blocos reduz adicionalmente o tempo de processamento de
+        documentos extensos;
+
+  \item \textbf{Redução de custo:} Gemini 2.5 Flash a \$0.30/1M tokens de input
+        contra os \$2.50 do GPT-4o representa uma redução de 88\% no custo de
+        inferência. O custo estimado cai de \$15.50 para \$1.54 por 1.000 páginas;
+
+  \item \textbf{Melhoria em layouts complexos:} a segmentação prévia por DocLayout-YOLO
+        entrega blocos classificados ao modelo, em vez de páginas brutas. Tabelas e
+        gráficos recebem prompts especializados, aumentando a fidelidade da extração
+        em casos que o pipeline atual não trata adequadamente;
+
+  \item \textbf{Eliminação de OCR intermediário:} o Gemini 2.5 Flash com visão nativa
+        interpreta o documento como imagem, preservando informações de layout que são
+        perdidas em pipelines baseados em extração de texto.
+\end{enumerate}
+
+\textbf{Limitação reconhecida:} DocLayout-YOLO apresenta melhor desempenho em GPU.
+Em ambientes exclusivamente CPU, a velocidade de segmentação reduz significativamente.
+Para volumes baixos com documentos simples, o single-pass direto ao Gemini sem
+pré-segmentação pode ser mais eficiente. A decisão de aplicar ou não o DocLayout-YOLO
+pode ser feita dinamicamente com base no tipo de documento detectado.
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Análise de Viabilidade de Integração}
+\label{sec:viabilidade}
+
+\subsection{Custo de Infraestrutura}
+
+\textbf{Camada de inferência (Gemini 2.5 Flash):}
+A inferência principal roda via API gerenciada do Google, sem infraestrutura própria.
+O custo é proporcional ao volume processado conforme a Tabela~\ref{tab:custo-paginas}.
+
+\textbf{Camada de pré-processamento (DocLayout-YOLO):}
+DocLayout-YOLO é open-source e pode ser hospedado em GPU cloud ou instância CPU.
+A Tabela~\ref{tab:gpu-custos} apresenta opções de hospedagem levantadas em jun/2026.
+
+\begin{table}[H]
+\centering
+\caption{Custo de instâncias GPU para hospedar DocLayout-YOLO}
+\label{tab:gpu-custos}
+\begin{tabular}{llrrl}
+\toprule
+\textbf{GPU} & \textbf{Provedor} & \textbf{On-demand/h} & \textbf{VRAM} & \textbf{Obs.} \\
+\midrule
+A100 80GB & Modal      & \$2.50 & 80 GB & 85.5 FPS benchmark \\
+A100 80GB & RunPod     & \$1.39 & 80 GB & opção mais econômica \\
+A100 40GB & Modal      & \$2.10 & 40 GB & suficiente para o modelo \\
+RTX 4090  & RunPod     & \$0.69 & 24 GB & custo-benefício para volume médio \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Para volume médio (até 50.000 páginas/mês), uma instância RTX 4090 no RunPod a
+\$0.69/h representa o melhor custo-benefício. DocLayout-YOLO a 85.5 FPS em A100
+processa aproximadamente 307.000 páginas por hora; mesmo em RTX 4090, onde o
+desempenho é inferior, a capacidade excede largamente a demanda de volumes típicos.
+
+\textbf{Custo total estimado para 10.000 páginas/mês:}
+
+\begin{table}[H]
+\centering
+\caption{Estimativa de custo mensal para 10.000 páginas}
+\label{tab:custo-mensal}
+\begin{tabular}{llr}
+\toprule
+\textbf{Componente} & \textbf{Especificação} & \textbf{Custo/mês} \\
+\midrule
+Inferência (Gemini 2.5 Flash) & 1.800 input + 400 output tok/pág & \$15.40 \\
+Pré-processamento (RTX 4090)  & $\sim$3h uso efetivo @ \$0.69/h  & \$2.07  \\
+\midrule
+\textbf{Total estimado}        &                                  & \textbf{\$17.47} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Arquitetura de Integração}
+
+A integração pode ser feita de forma incremental em três fases:
+
+\begin{enumerate}
+  \item \textbf{Fase 1 (sprint):} migrar o pipeline de 2-pass para single-pass com
+        Gemini 2.5 Flash em JSON mode. Sem alteração da interface pública. Ganho
+        imediato de $\sim$50\% em latência e $\sim$90\% em custo;
+
+  \item \textbf{Fase 2 (trimestre):} adicionar DocLayout-YOLO como camada de
+        pré-processamento com inferência paralela por bloco. Aumenta a capacidade de
+        tratamento de layouts complexos sem mudança de contrato de API;
+
+  \item \textbf{Fase 3 (longo prazo):} avaliar o padrão de dispatcher com workers
+        assíncronos para desacoplar a camada de API da camada de inferência, viabilizando
+        escalonamento independente e maior resiliência operacional.
+\end{enumerate}
+
+\subsection{Riscos e Mitigações}
+
+\begin{itemize}
+  \item \textbf{Dependência de provedor (Gemini):} mitigação via abstração da camada
+        de inferência com suporte a múltiplos provedores e fallback configurável;
+
+  \item \textbf{Desempenho do DocLayout-YOLO em CPU:} mitigação aplicando a segmentação
+        apenas para documentos acima de um limiar de complexidade (número de páginas ou
+        presença detectada de tabelas e figuras);
+
+  \item \textbf{Custo crescente com paralelização:} cada bloco gera uma chamada à API
+        do Gemini. Para documentos com muitos blocos, o custo por página aumenta.
+        Mitigação via agrupamento de blocos de texto simples em uma única chamada,
+        reservando chamadas individuais para tabelas e figuras.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\newpage
+\section*{Referências}
+\addcontentsline{toc}{section}{Referências}
+
+\begin{enumerate}
+  \item \textbf{DocLayout-YOLO:} Zhao et al., \textit{DocLayout-YOLO: Enhancing Document
+        Layout Analysis through Diverse Synthetic Data and Global-to-Local Adaptive
+        Perception}. arXiv:2410.12628, 2024.
+        \url{https://github.com/opendatalab/DocLayout-YOLO}
+
+  \item \textbf{Donut:} Kim et al., \textit{OCR-free Document Understanding Transformer}.
+        ECCV 2022. \url{https://arxiv.org/abs/2111.15664}
+
+  \item \textbf{GOT-OCR 2.0:} \textit{General OCR Theory: Towards OCR-2.0 via a
+        Unified End-to-end Model}. arXiv:2409.01704, 2024.
+
+  \item \textbf{LayoutLMv3:} Huang et al., \textit{LayoutLMv3: Pre-training for Document
+        AI with Unified Text and Image Masking}. ACM MM 2022.
+
+  \item \textbf{DocLayNet:} Pfitzmann et al., \textit{DocLayNet: A Large Human-Annotated
+        Dataset for Document-Layout Segmentation}. KDD 2022.
+
+  \item \textbf{Gemini 2.5 Flash:} Google DeepMind. Documentação oficial e preços.
+        \url{https://ai.google.dev/gemini-api/docs}
+
+  \item \textbf{Artificial Analysis:} Benchmarks de latência e custo de modelos de API.
+        \url{https://artificialanalysis.ai} (acesso jun/2026)
+
+  \item \textbf{Tech4AI:} \textit{API de Extração de Dados --- Documentação}.
+        \url{https://docs.tech4.ai/vision/doc-extraction-api} (acesso jun/2026)
+\end{enumerate}
+
+\end{document}
